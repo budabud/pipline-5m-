@@ -66,7 +66,7 @@ export function* removeHidden(parts) {
     for (let i = 0; i < steps; i++) for (let j = 0; j < steps - i; j++) {      // a grid of points that reaches into the corners
       const u = 0.02 + 0.94 * i / (steps - 1), v = 0.02 + 0.94 * j / (steps - 1), w = 1 - u - v;
       const p = [0, 1, 2].map(k => a[k] * w + b[k] * u + c[k] * v + n[k] * 0.002);
-      for (const d of dirs) if (!blocked(p[0], p[1], p[2], t[0] * d[0] + s[0] * d[1] + n[0] * d[2], t[1] * d[0] + s[1] * d[1] + n[1] * d[2], t[2] * d[0] + s[2] * d[1] + n[2] * d[2])) return true;
+      for (let q = 0; q < DIRS; q++) { const d = dirs[q]; if (!blocked(p[0], p[1], p[2], t[0] * d[0] + s[0] * d[1] + n[0] * d[2], t[1] * d[0] + s[1] * d[1] + n[1] * d[2], t[2] * d[0] + s[2] * d[1] + n[2] * d[2], q)) return true; }
     }
     return false;
   };
@@ -178,7 +178,8 @@ const SHARE = [1, 0.45, 0.18, 0.07];                         // of the triangle 
 export function* optimizeSteps(input, { hidden = true, closeError = CLOSE_ERROR, cull: fixedCull = 0, budget = Infinity } = {}) {
   let parts = []; for (const p of input) parts.push(yield* weld(p)); const before = total(parts);
   if (hidden) parts = yield* removeHidden(parts);
-  parts = parts.filter(p => p.idx.length); if (!parts.length) throw new Error('nothing of this model can be seen');
+  parts = parts.filter(p => p.idx.length || p.levels?.some(l => l?.idx.length)); if (!total(parts))   // a part may exist only at a distance
+    throw new Error('nothing of this model can be seen');
   const locks = seamLocks(parts), quick = []; yield; for (let i = 0; i < parts.length; i++) { const p = parts[i] = yield* thinOut(parts[i], locks[i], closeError / 2); yield; quick.push(packed(p)); yield; }
   // The game measures to the middle of a model. You can stand at the wall of a big one, so its levels change that much later.
   const [x0, y0, z0, x1, y1, z1] = quick.map(q => q.size).reduce((a, b) => a.map((x, k) => k < 3 ? Math.min(x, b[k]) : Math.max(x, b[k]))), reachOut = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2, away = reachOut > 0.4 ? Math.round(reachOut * 10) / 10 : 0;
