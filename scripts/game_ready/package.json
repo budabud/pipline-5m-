@@ -1,0 +1,13 @@
+{
+  "name": "game-ready",
+  "private": true,
+  "type": "module",
+  "description": "Turns any OBJ into an optimized FiveM resource with LODs",
+  "scripts": { "test": "node test.mjs" },
+  "dependencies": {
+    "meshoptimizer": "1.3.0",
+    "pngjs": "7.0.0",
+    "three": "0.188.0",
+    "three-mesh-bvh": "0.10.1"
+  }
+}

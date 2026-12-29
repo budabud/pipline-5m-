@@ -34,10 +34,11 @@
 ## Rebuild
 
 ```bash
-python3 scripts/build_eyeballs.py
-python3 scripts/build_crimson_gaze_eyes.py
-python3 scripts/check_models.py
+python3 scripts/build_all.py
 ```
+
+`eyeballs/fivem/bc_eyes` is a finished FiveM resource: optimized, with detail levels and packed textures.
+The command `/bc_eyes` shows each model in front of you.
 
 The Crimson Gaze images (`crimson_gaze_*.png`) are drawn by the script. They replace the
 original texture images, which were never in this repository.

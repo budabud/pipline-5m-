@@ -1,7 +1,7 @@
 """
 Standalone OBJ generator for Mustang's jewelry set.
 No Blender required, standard library only.
-Run:   python3 scripts/generate_objs.py
+Run:   python3 scripts/build_all.py  (models, checks and game files)
 Check: python3 scripts/check_models.py
 
 Sizes are in millimetres. -Y is the front of each piece and -Z is down.

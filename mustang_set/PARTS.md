@@ -82,6 +82,14 @@ Drop studs (pair, exported as single mesh).
 
 ---
 
+## In the game
+
+`mustang_set/fivem/mustang_jewelry` is a finished FiveM resource: optimized, with detail levels and packed textures.
+Copy it into the server's resources folder and add `ensure mustang_jewelry`. The command `/mustang_jewelry` shows each
+model in front of you. `REPORT.md` in that folder lists the triangles per level.
+
+---
+
 ## Materials
 
 ```
@@ -99,5 +107,4 @@ The materials use plain colours. The diamond library texture above is not in thi
 - Hanging links interlock with a gap of about 0.1 mm and do not cut into each other.
 - Bracelet stack z-offset: A at +20 mm, B at 0, C at −20 mm.
 - Earring pair exported as one mesh; split at x=0 for individual placement.
-- Rebuild: `python3 scripts/generate_objs.py`
-- Check: `python3 scripts/check_models.py`
+- Rebuild everything, game files included: `python3 scripts/build_all.py`
