@@ -4,7 +4,8 @@
 **Colorway:** Rose Gold + Pink Sapphire  
 **Pipeline:** BC Build Pipeline  
 **Diamond library ref:** `01_diamond_library/pave_pink_sapphire_512.dds`  
-**Export format:** OBJ + MTL (triangulated)
+**Export format:** OBJ + MTL (triangulated, with normals and UVs)  
+**Orientation:** front is −Y, down is −Z
 
 ---
 
@@ -14,14 +15,14 @@
 
 | Detail | Value |
 |---|---|
-| Style | Cuban-link chain with pavé pendant cluster |
+| Style | Heavy oval-link chain with a five-stone pendant |
 | Chain radius | 230 mm (≈ 18 in) |
-| Link count | 60 alternating-rotation torus links |
-| Pendant | 5 pavé pink-sapphire spheres, flush-set |
+| Link count | 60 interlocking links, each turned 90° to the next |
+| Pendant | 5 round pink sapphires in gold cups, hung from the front link by a bail |
 | Metal mat | `rg_gold` (Rose Gold: Kd 0.796 0.498 0.388) |
 | Stone mat | `pink_saph` (Pink Sapphire: Kd 0.918 0.412 0.631) |
-| **Tri count** | **12 000** |
-| Verts | 6 040 |
+| **Tri count** | **15 430** |
+| Verts | 7 735 |
 
 ---
 
@@ -31,14 +32,14 @@ Three bracelets stacked on the same wrist plane.
 
 | Sub-piece | Style |
 |---|---|
-| A – Pavé band | Thin torus band with 36 flush-set sapphires |
-| B – Tennis bracelet | 30 prong-set oval sapphires on a chain base |
-| C – Bangle | Solid wide flat ring |
+| A – Pavé band | Flat-faced band with 36 sapphires facing outwards |
+| B – Tennis bracelet | 30 oval sapphires, four prongs each, on a wire base |
+| C – Bangle | Solid rounded ring |
 
 | Detail | Value |
 |---|---|
-| **Tri count** | **7 728** |
-| Verts | 4 260 |
+| **Tri count** | **14 172** |
+| Verts | 7 458 |
 
 ---
 
@@ -49,10 +50,10 @@ Drop studs (pair, exported as single mesh).
 | Detail | Value |
 |---|---|
 | Style | Post stud + pavé dome + hanging teardrop |
-| Stud dome | UV sphere r=7 mm with 6-ring + 1 centre sapphire layout |
-| Drop | Elongated (z×1.6) sphere sapphire on a bail ring |
-| **Tri count** | **1 568** |
-| Verts | 916 |
+| Stud dome | Domed stud r=7 mm with 6 sapphires around 1 centre sapphire |
+| Drop | Faceted teardrop sapphire in a gold cap, hung from the stud by a free ring |
+| **Tri count** | **4 404** |
+| Verts | 2 246 |
 
 ---
 
@@ -60,12 +61,12 @@ Drop studs (pair, exported as single mesh).
 
 | Detail | Value |
 |---|---|
-| Style | Wide band, full pavé top row, box-set oval centre |
-| Shank | Torus maj_r 8.5 mm / min_r 3 mm (≈ US size 6) |
-| Pavé row | 18 sapphires along top 180° arc |
+| Style | Channel band, pavé along the outside, box-set oval centre |
+| Shank | 16.5 mm hole (US size 6), 20.8 mm outside, 3.5 mm wide |
+| Pavé row | 32 sapphires, all the way round the band |
 | Centre stone | Oval pink sapphire in box setting |
-| **Tri count** | **2 028** |
-| Verts | 1 136 |
+| **Tri count** | **5 374** |
+| Verts | 2 763 |
 
 ---
 
@@ -73,11 +74,11 @@ Drop studs (pair, exported as single mesh).
 
 | File | Tris | Verts |
 |---|---|---|
-| necklace.obj | 12 000 | 6 040 |
-| bracelet_stack.obj | 7 728 | 4 260 |
-| earrings.obj | 1 568 | 916 |
-| ring.obj | 2 028 | 1 136 |
-| **Total** | **23 324** | **12 352** |
+| necklace.obj | 15 430 | 7 735 |
+| bracelet_stack.obj | 14 172 | 7 458 |
+| earrings.obj | 4 404 | 2 246 |
+| ring.obj | 5 374 | 2 763 |
+| **Total** | **39 380** | **20 202** |
 
 ---
 
@@ -88,14 +89,15 @@ rg_gold    — Kd 0.796 0.498 0.388, Ks near-white, Ns 250, Ni 1.45
 pink_saph  — Kd 0.918 0.412 0.631, Ks near-white, Ns 500, Ni 1.77
 ```
 
-Texture slot references `01_diamond_library/pave_pink_sapphire_512.dds`.
+The materials use plain colours. The diamond library texture above is not in this repository.
 
 ---
 
 ## Build Notes
 
-- No floating geometry: every stone is seated flush or prong-set.
-- All Cuban-chain links interlock with alternating 90° rotation.
+- No floating geometry: every stone is held by its own metal setting.
+- Hanging links interlock with a gap of about 0.1 mm and do not cut into each other.
 - Bracelet stack z-offset: A at +20 mm, B at 0, C at −20 mm.
 - Earring pair exported as one mesh; split at x=0 for individual placement.
 - Rebuild: `python3 scripts/generate_objs.py`
+- Check: `python3 scripts/check_models.py`

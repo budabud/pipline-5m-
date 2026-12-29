@@ -1,81 +1,24 @@
 """
 Standalone OBJ generator for Mustang's jewelry set.
-No Blender required — produces geometry-equivalent meshes.
-Run: python3 scripts/generate_objs.py
+No Blender required, standard library only.
+Run:   python3 scripts/generate_objs.py
+Check: python3 scripts/check_models.py
+
+Sizes are in millimetres. -Y is the front of each piece and -Z is down.
 """
 
-import math, os
+import math
+import os
 
-OUT = os.path.join(os.path.dirname(os.path.dirname(__file__)), "mustang_set")
-os.makedirs(OUT, exist_ok=True)
+from mesh_kit import (TAU, add, bezel, brilliant_gem, briolette, circle_path, lathe, loop_path,
+                      mul, oval, rod, small_gem, tri_count, tube, unit, vert_count, write_obj)
 
-def uv_sphere(cx, cy, cz, r, segs=8, rings=6):
-    verts, faces = [], []
-    for ri in range(rings + 1):
-        phi = math.pi * ri / rings
-        for si in range(segs):
-            theta = 2 * math.pi * si / segs
-            verts.append((
-                cx + r * math.sin(phi) * math.cos(theta),
-                cy + r * math.sin(phi) * math.sin(theta),
-                cz + r * math.cos(phi)
-            ))
-    for ri in range(rings):
-        for si in range(segs):
-            a = ri * segs + si
-            b = ri * segs + (si + 1) % segs
-            c = (ri + 1) * segs + (si + 1) % segs
-            d = (ri + 1) * segs + si
-            faces.append((a, b, c, d))
-    return verts, faces
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mustang_set")
 
-def torus(cx, cy, cz, maj_r, min_r, maj_segs=24, min_segs=8, rot_z=0.0):
-    verts, faces = [], []
-    for mi in range(maj_segs):
-        angle_maj = 2 * math.pi * mi / maj_segs + rot_z
-        for ni in range(min_segs):
-            angle_min = 2 * math.pi * ni / min_segs
-            x = (maj_r + min_r * math.cos(angle_min)) * math.cos(angle_maj)
-            y = (maj_r + min_r * math.cos(angle_min)) * math.sin(angle_maj)
-            z = min_r * math.sin(angle_min)
-            verts.append((cx + x, cy + y, cz + z))
-    for mi in range(maj_segs):
-        for ni in range(min_segs):
-            a = mi * min_segs + ni
-            b = mi * min_segs + (ni + 1) % min_segs
-            c = ((mi + 1) % maj_segs) * min_segs + (ni + 1) % min_segs
-            d = ((mi + 1) % maj_segs) * min_segs + ni
-            faces.append((a, b, c, d))
-    return verts, faces
-
-def cylinder(cx, cy, cz, r, h, verts_n=8):
-    verts, faces = [], []
-    verts.append((cx, cy, cz)); bc = 0
-    for i in range(verts_n):
-        a = 2 * math.pi * i / verts_n
-        verts.append((cx + r * math.cos(a), cy + r * math.sin(a), cz))
-    tc = len(verts); verts.append((cx, cy, cz + h))
-    for i in range(verts_n):
-        a = 2 * math.pi * i / verts_n
-        verts.append((cx + r * math.cos(a), cy + r * math.sin(a), cz + h))
-    for i in range(verts_n):
-        b = 1 + i; t = tc + 1 + i
-        nb = 1 + (i + 1) % verts_n; nt = tc + 1 + (i + 1) % verts_n
-        faces.append((b, nb, nt, t))
-        faces.append((bc, 1 + (i + 1) % verts_n, 1 + i))
-        faces.append((tc, tc + 1 + i, tc + 1 + (i + 1) % verts_n))
-    return verts, faces
-
-def cube(cx, cy, cz, sx, sy, sz):
-    hx, hy, hz = sx/2, sy/2, sz/2
-    v = [
-        (cx-hx, cy-hy, cz-hz), (cx+hx, cy-hy, cz-hz),
-        (cx+hx, cy+hy, cz-hz), (cx-hx, cy+hy, cz-hz),
-        (cx-hx, cy-hy, cz+hz), (cx+hx, cy-hy, cz+hz),
-        (cx+hx, cy+hy, cz+hz), (cx-hx, cy+hy, cz+hz),
-    ]
-    f = [(0,1,2,3),(4,7,6,5),(0,4,5,1),(2,6,7,3),(0,3,7,4),(1,5,6,2)]
-    return v, f
+GOLD, SAPH = 'rg_gold', 'pink_saph'
+X, Y, Z = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+FRONT = (0.0, -1.0, 0.0)
+PLAY = 0.1          # gap between hanging links, so they touch by eye but never cut in
 
 MTL = '''newmtl rg_gold
 Ns 250.000000
@@ -96,114 +39,174 @@ Ni 1.770000
 d 1.000000
 illum 2'''
 
-class ObjWriter:
-    def __init__(self):
-        self.verts = []
-        self.faces = []
 
-    def add(self, verts, faces, mat):
-        base = len(self.verts)
-        self.verts.extend(verts)
-        for f in faces:
-            self.faces.append((mat, tuple(base + vi + 1 for vi in f)))
+def set_stone(name, origin, out, along, r, wall, depth, lip, crown, pavilion):
+    """Round stone in its own collar, facing out. origin is the girdle centre."""
+    return [bezel(r, r, wall, depth, lip, GOLD).place(origin, out, along).tag(group=name),
+            small_gem(r, r, crown, pavilion, SAPH).place(origin, out, along).tag(group=name)]
 
-    def tri_count(self):
-        return sum(len(f) - 2 for _, f in self.faces)
 
-    def write(self, path):
-        base = os.path.splitext(os.path.basename(path))[0]
-        with open(path, 'w') as f:
-            f.write(f'mtllib {base}.mtl\n')
-            for v in self.verts:
-                f.write(f'v {v[0]:.6f} {v[1]:.6f} {v[2]:.6f}\n')
-            cur_mat = None
-            for mat, face in self.faces:
-                if mat != cur_mat:
-                    f.write(f'usemtl {mat}\n')
-                    cur_mat = mat
-                f.write('f ' + ' '.join(str(vi) for vi in face) + '\n')
-        with open(path.replace('.obj', '.mtl'), 'w') as f:
-            f.write(MTL)
+def around(radius, a, z=0.0):
+    """Point, outward direction and running direction on a circle about Z."""
+    out = (math.cos(a), math.sin(a), 0.0)
+    return add(mul(out, radius), (0.0, 0.0, z)), out, (-math.sin(a), math.cos(a), 0.0)
 
 
 def build_necklace():
-    w = ObjWriter()
-    CR = 0.23
-    for i in range(60):
-        a = 2 * math.pi * i / 60
-        rot = a + (0 if i % 2 == 0 else math.pi / 2)
-        v, f = torus(CR*math.cos(a), CR*math.sin(a), 0, 0.012, 0.004, maj_segs=12, min_segs=8, rot_z=rot)
-        w.add(v, f, 'rg_gold')
-    for sx, sy in [(0,0),(0.008,0.004),(-0.008,0.004),(0.004,-0.006),(-0.004,-0.006)]:
-        v, f = uv_sphere(sx, sy - CR, -0.016, 0.005, segs=8, rings=6)
-        w.add(v, f, 'pink_saph')
-    return w
+    parts = []
+    count, radius = 60, 230.0
+    wire, half_w = 3.3, 7.5
+    pitch = 2 * radius * math.sin(math.pi / count)
+    # Each end hooks round its neighbour's end. The extra 0.4 makes up for the flat-sided
+    # curves; check_models.py measures the real gap (about 0.1 mm).
+    half_l = pitch / 2 + wire + (PLAY + 0.4) / 2
+    straight = half_l - half_w
+    for i in range(count):
+        c, out, run = around(radius, TAU * i / count)
+        roll = math.radians(45 if i % 2 == 0 else -45)      # 90 degrees between neighbours
+        w = add(mul(out, math.cos(roll)), mul(Z, math.sin(roll)))
+        n = add(mul(out, math.sin(roll)), mul(Z, -math.cos(roll)))      # run x w
+        path = []
+        for sx in (1, -1):
+            for k in range(7):
+                a = math.pi * k / 6 + (-math.pi / 2 if sx > 0 else math.pi / 2)
+                path.append(add(c, add(mul(run, sx * straight + half_w * math.cos(a)),
+                                       mul(w, half_w * math.sin(a)))))
+        parts.append(tube(path, n, wire, wire, GOLD, sides=8).tag('link'))
+
+    # Pendant: a bail round the lower wire of the front link, then a loop, then the stones.
+    drop = half_w * math.sqrt(0.5)
+    y, z_wire = -(radius + drop), -drop
+    bail, loop, loop_r = 1.1, 1.0, 2.4
+    r_top, r_low = wire + bail + PLAY, 2.4
+    z_low = z_wire - 7.5
+    parts.append(tube(loop_path((0, y, z_wire), r_top, (0, y, z_low), r_low, Y, Z, 8, 6),
+                      X, bail, bail, GOLD, sides=8).tag('link'))
+    z_loop = z_low - r_low + bail + PLAY + loop - loop_r
+    parts.append(tube(circle_path((0, y, z_loop), X, mul(Z, -1), loop_r, 14), Y, loop, loop,
+                      GOLD, sides=8).tag('link'))
+
+    centre_r, petal_r, wall, sink = 4.8, 3.7, 0.75, 0.35
+    spread = centre_r + petal_r + 2 * wall - sink
+    z_mid = z_loop - loop_r - (loop - sink) - (petal_r + wall) - spread
+    for k, (dx, dz, r) in enumerate([(0, 0, centre_r), (0, spread, petal_r), (spread, 0, petal_r),
+                                     (0, -spread, petal_r), (-spread, 0, petal_r)]):
+        o, name = (dx, y - 0.6, z_mid + dz), 'pendant%d' % k
+        cup = lathe([(0, -2.6), (r + 0.4 * wall, -2.6), (r + wall, -1.8), (r + wall, 0.1),
+                     (r + 0.3 * wall, 0.6), (0.985 * r, 0.0), (0.5 * r, -1.7), (0, -1.7)], 20, GOLD)
+        parts.append(cup.place(o, FRONT, X).tag(group=name))
+        parts.append(brilliant_gem(r, r, 0.42 * r, 1.4, SAPH).place(o, FRONT, X).tag(group=name))
+    return parts
 
 
 def build_bracelet_stack():
-    w = ObjWriter()
-    WR = 0.085
-    v, f = torus(0, 0, 0.02, WR, 0.005, maj_segs=48, min_segs=8)
-    w.add(v, f, 'rg_gold')
+    parts = []
+    # A - pave band, stones facing outwards
+    parts.append(tube(circle_path((0, 0, 20), X, Y, 87, 72), Z, 3.0, 5.0, GOLD, sides=12, e=3.5, crease=35))
     for i in range(36):
-        a = 2 * math.pi * i / 36
-        v, f = uv_sphere(WR*math.cos(a), WR*math.sin(a), 0.026, 0.003, segs=6, rings=4)
-        w.add(v, f, 'pink_saph')
-    TR = WR + 0.004
+        o, out, run = around(91.2, TAU * (i + 0.5) / 36, 20)
+        parts += set_stone('pave%d' % i, o, out, run, 3.0, 0.6, 1.9, 0.4, 1.0, 1.1)
+    # B - tennis bracelet: oval stones, four prongs each, on a wire base
+    parts.append(tube(circle_path((0, 0, 0), X, Y, 89, 60), Z, 1.8, 1.8, GOLD, sides=8))
+    a, b = 5.4, 3.8
     for i in range(30):
-        a = 2 * math.pi * i / 30
-        v, f = uv_sphere(TR*math.cos(a), TR*math.sin(a), 0, 0.004, segs=6, rings=4)
-        w.add(v, f, 'pink_saph')
-        v2, f2 = torus(TR*math.cos(a), TR*math.sin(a), 0, 0.004, 0.0012, maj_segs=8, min_segs=4)
-        w.add(v2, f2, 'rg_gold')
-    v, f = torus(0, 0, 0, TR, 0.0018, maj_segs=60, min_segs=6)
-    w.add(v, f, 'rg_gold')
-    v, f = torus(0, 0, -0.02, WR + 0.008, 0.007, maj_segs=48, min_segs=12)
-    w.add(v, f, 'rg_gold')
-    return w
+        o, out, run = around(92.6, TAU * (i + 0.5) / 30)
+        group = [bezel(a, b, 0.6, 2.6, 0.3, GOLD, n=12), small_gem(a, b, 1.3, 1.6, SAPH, n=12)]
+        for k in range(4):
+            q = math.pi / 4 + k * math.pi / 2
+            ex, ey = oval(a, b, q)
+            d = unit((ex, ey, 0))
+            foot, bend = add((ex, ey, -1.9), mul(d, 0.65)), add((ex, ey, 0.35), mul(d, 0.45))
+            group.append(rod([foot, bend, (0.80 * ex, 0.80 * ey, 1.0)],
+                             (-d[1], d[0], 0), 0.5, GOLD))
+        parts += [m.place(o, out, run).tag(group='tennis%d' % i) for m in group]
+    # C - plain bangle
+    parts.append(tube(circle_path((0, 0, -20), X, Y, 93, 72), Z, 7.0, 7.0, GOLD, sides=14))
+    return parts
 
 
 def build_earrings():
-    w = ObjWriter()
-    for xoff in (-0.04, 0.04):
-        v, f = cylinder(xoff, 0, -0.006, 0.0015, 0.012, verts_n=8)
-        w.add(v, f, 'rg_gold')
-        v, f = uv_sphere(xoff, 0, 0, 0.007, segs=12, rings=8)
-        w.add(v, f, 'rg_gold')
-        for si in range(6):
-            a = 2 * math.pi * si / 6
-            v, f = uv_sphere(xoff + 0.0045*math.cos(a), 0.0045*math.sin(a), 0.004, 0.0018, segs=6, rings=4)
-            w.add(v, f, 'pink_saph')
-        v, f = uv_sphere(xoff, 0, 0.006, 0.002, segs=6, rings=4)
-        w.add(v, f, 'pink_saph')
-        v, f = torus(xoff, 0, -0.009, 0.003, 0.0008, maj_segs=8, min_segs=4)
-        w.add(v, f, 'rg_gold')
-        sv, sf = uv_sphere(xoff, 0, -0.024, 0.006, segs=10, rings=8)
-        sv = [(x, y, z * 1.6) for x, y, z in sv]
-        w.add(sv, sf, 'pink_saph')
-    return w
+    parts = []
+    for side, x in (('L', -40.0), ('R', 40.0)):
+        # Dome: part of a ball (radius ball) on a flat back, facing the front
+        base, rise, rim = 7.0, 4.4, 1.6
+        ball = (base ** 2 + rise ** 2) / (2 * rise)
+        edge = math.asin(base / ball)
+        cap = [(ball * math.sin(edge * k / 6), rim + rise - ball * (1 - math.cos(edge * k / 6)))
+               for k in range(6, 0, -1)]
+        parts.append(lathe([(0, 0), (base - 0.3, 0), (base, 0.3)] + cap + [(0, rim + rise)], 32, GOLD)
+                     .place((x, 0, 0), FRONT, X))
+        parts.append(lathe([(0, -11), (0.35, -10.8), (0.5, -10.4), (0.5, 0.4), (0, 0.4)], 10, GOLD)
+                     .place((x, 0, 0), FRONT, X))
+        ball_c = (x, -(rim + rise - ball), 0)
+        for k in range(7):
+            tilt = 0 if k == 6 else math.radians(37.5)
+            a = TAU * k / 6
+            out = (math.sin(tilt) * math.cos(a), -math.cos(tilt), math.sin(tilt) * math.sin(a))
+            r = 2.1 if k == 6 else 1.65
+            o = add(ball_c, mul(out, ball + 0.72))
+            parts += set_stone('ear%s%d' % (side, k), o, out, Z if k == 6 else (-math.sin(a), 0, math.cos(a)),
+                               r, 0.42, 1.2, 0.25, 0.42 * r, 0.65)
+        # Hanging parts: fixed loop, free ring, loop on the drop's cap
+        wire, loop_r = 0.55, 1.6
+        y, step = -rim / 2 - 0.1, 2 * wire + PLAY / 2
+        z_a = -base - loop_r - 0.2
+        parts.append(tube(circle_path((x, y, z_a), X, mul(Z, -1), loop_r, 14), Y, wire, wire,
+                          GOLD, sides=6).tag('link'))
+        ring_r = 2.4
+        z_ring = z_a - loop_r + step - ring_r
+        parts.append(tube(circle_path((x, y, z_ring), Y, Z, ring_r, 18), X, wire, wire,
+                          GOLD, sides=6).tag('link'))
+        z_b = z_ring - ring_r + step - loop_r
+        parts.append(tube(circle_path((x, y, z_b), X, mul(Z, -1), loop_r, 14), Y, wire, wire,
+                          GOLD, sides=6).tag('link'))
+        # Teardrop stone, 12 mm wide and 19.2 mm long, held in a gold cap
+        top = z_b - loop_r - 0.4
+        name = 'drop' + side
+        stone = briolette([(0, -19.2), (2.6, -18.3), (4.8, -16.2), (6.0, -12.8), (5.5, -9.2),
+                           (4.0, -5.8), (2.3, -2.9), (0.9, -0.9), (0, -0.7)], SAPH)
+        holder = lathe([(0, -0.4), (0.88, -0.86), (2.28, -2.9), (2.92, -4.0), (3.35, -4.0),
+                        (2.75, -2.7), (1.45, -0.6), (0.8, 0.0), (0, 0.15)], 16, GOLD)
+        parts += [m.place((x, y, top), Z, X).tag(group=name) for m in (holder, stone)]
+    return parts
 
 
 def build_ring():
-    w = ObjWriter()
-    FR = 0.0085
-    v, f = torus(0, 0, 0, FR, 0.003, maj_segs=48, min_segs=10)
-    w.add(v, f, 'rg_gold')
-    for i in range(18):
-        a = math.pi * i / 17 - math.pi / 2
-        v, f = uv_sphere(FR*math.cos(a), FR*math.sin(a), 0.0036, 0.0016, segs=6, rings=4)
-        w.add(v, f, 'pink_saph')
-    v, f = cube(0, -FR - 0.005, 0.005, 0.010, 0.006, 0.0035)
-    w.add(v, f, 'rg_gold')
-    sv, sf = uv_sphere(0, -FR - 0.005, 0.009, 0.006, segs=12, rings=8)
-    sv = [(x, y * 0.7, z * 0.5) for x, y, z in sv]
-    w.add(sv, sf, 'pink_saph')
-    return w
+    parts = []
+    # Band: 16.5 mm hole (US 6) with a channel in the outer face for the stones
+    half = [(8.25, 1.2), (8.5, 1.75), (9.9, 1.75), (10.4, 1.45), (10.4, 1.08), (9.9, 0.92)]
+    profile = [(r, -z) for r, z in half] + [(r, z) for r, z in reversed(half)]
+    parts.append(lathe(profile, 64, GOLD, loop=True))
+    # Stones all the way round the outside, from one side of the centre stone to the other
+    count, start = 32, 32.0
+    for i in range(count):
+        a = -math.pi / 2 + math.radians(start + (360 - 2 * start) * i / (count - 1))
+        o, out, run = around(10.45, a)
+        parts += set_stone('ring%d' % i, o, out, run, 0.66, 0.16, 0.75, 0.12, 0.3, 0.45)
+    # Box setting, tapered down into the band, with an oval stone facing out
+    o, (sx, sz) = (0, -13.2, 0), (4.6, 3.4)
+    box = [(0, 0, -4.6, 5.0), (3.6, 1.5, -4.6, 5.0), (4.4, 2.6, -2.8, 5.0), (5.1, 3.9, -1.2, 5.0),
+           (5.1, 3.9, 0.15, 5.0), (4.9, 3.7, 0.35, 5.0), (sx + 0.08, sz + 0.08, 0.3, 2.0),
+           (0.985 * sx, 0.985 * sz, 0.0, 2.0), (0.6 * sx, 0.6 * sz, -1.9, 2.0), (0, 0, -1.9, 2.0)]
+    parts.append(lathe(box, 32, GOLD).place(o, FRONT, X).tag(group='centre'))
+    parts.append(brilliant_gem(sx, sz, 1.7, 1.7, SAPH).place(o, FRONT, X).tag(group='centre'))
+    for qx in (-1, 1):
+        for qz in (-1, 1):
+            d = unit((sx * qx, sz * qz, 0))
+            ex, ey = oval(sx, sz, math.atan2(qz, qx))
+            path = [add((ex, ey, 0), add(mul(d, u), (0, 0, h)))
+                    for u, h in ((0.55, -0.1), (0.35, 0.55), (-0.65, 0.95))]
+            parts.append(rod(path, (-d[1], d[0], 0), 0.42, GOLD, sides=6)
+                         .place(o, FRONT, X).tag(group='centre'))
+    return parts
 
+
+BUILDERS = {'necklace': build_necklace, 'bracelet_stack': build_bracelet_stack,
+            'earrings': build_earrings, 'ring': build_ring}
 
 if __name__ == '__main__':
-    for name, fn in [('necklace', build_necklace), ('bracelet_stack', build_bracelet_stack),
-                     ('earrings', build_earrings), ('ring', build_ring)]:
-        w = fn()
-        w.write(os.path.join(OUT, f'{name}.obj'))
-        print(f'{name}: {w.tri_count()} tris')
+    os.makedirs(OUT, exist_ok=True)
+    for name, fn in BUILDERS.items():
+        parts = fn()
+        write_obj(os.path.join(OUT, name + '.obj'), parts, MTL)
+        print('%s: %d tris, %d verts' % (name, tri_count(parts), vert_count(parts)))

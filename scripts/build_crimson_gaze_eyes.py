@@ -1,30 +1,26 @@
 """
 BC Eyeball Build — Crimson Gaze series
-Anatomically correct eyeball: convex iris disc, clear cornea dome.
-Uses Meshy AI Crimson Gaze texture maps as reference.
+Convex iris under a clear cornea dome, sealed edge to edge.
 
-Geometry (per eye):
-  sclera   — UV sphere, full eye globe
-  iris     — CONVEX cap segment (not a flat disc, not concave)
-  pupil    — flat disc inset on iris centre
-  cornea   — large clear convex dome over entire front face
+The original Crimson Gaze texture images were never added to this repository, so this script
+draws its own: one iris image per colorway and one shared image for the white of the eye.
 
 Outputs: eyeballs/crimson_gaze_{colorway}.obj + .mtl
+         eyeballs/crimson_gaze_iris_{colorway}.png, eyeballs/crimson_gaze_sclera.png
+
+Standard library only. The front of the eye is +Z. Sizes are in millimetres.
+Run:   python3 scripts/build_crimson_gaze_eyes.py
+Check: python3 scripts/check_models.py
 """
 
-import math, os
+import math
+import os
+import random
+import struct
+import zlib
 
-BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT  = os.path.join(BASE, "eyeballs")
-os.makedirs(OUT, exist_ok=True)
-
-# Texture maps from Meshy AI Crimson Gaze export
-TEXTURES = {
-    "diffuse":      "crimson_gaze_diffuse.png",
-    "normal":       "crimson_gaze_normal.png",
-    "roughness":    "crimson_gaze_roughness.png",
-    "displacement": "crimson_gaze_displacement.png",
-}
+from build_eyeballs import CORNEA_ALPHA, EYE_RADIUS, OUT, SCLERA_COLOR, eye_parts, sclera_uv_radius
+from mesh_kit import TAU, tri_count, write_obj
 
 COLORWAYS = {
     "brown": {
@@ -53,227 +49,127 @@ COLORWAYS = {
         "label":  "Hazel / amber",
     },
 }
-
-SCLERA_COLOR = (0.96, 0.94, 0.90)
 CORNEA_COLOR = (0.98, 0.99, 1.00)  # near-white, very slight blue
-EYE_R = 0.012                        # 12 mm globe radius
-
-# ---------------------------------------------------------------------------
-# Geometry helpers
-# ---------------------------------------------------------------------------
-
-def uv_sphere(cx, cy, cz, r, segs=20, rings=14):
-    """Full UV sphere."""
-    verts, uvs, faces = [], [], []
-    for ri in range(rings + 1):
-        phi = math.pi * ri / rings
-        v   = ri / rings
-        for si in range(segs):
-            theta = 2 * math.pi * si / segs
-            u     = si / segs
-            verts.append((
-                cx + r * math.sin(phi) * math.cos(theta),
-                cy + r * math.sin(phi) * math.sin(theta),
-                cz + r * math.cos(phi),
-            ))
-            uvs.append((u, 1.0 - v))
-    for ri in range(rings):
-        for si in range(segs):
-            a = ri * segs + si
-            b = ri * segs + (si + 1) % segs
-            c = (ri + 1) * segs + (si + 1) % segs
-            d = (ri + 1) * segs + si
-            faces.append((a, b, c, d))
-    return verts, uvs, faces
-
-
-def convex_cap(cx, cy, cz, r, phi_end, segs=24, rings=8):
-    """
-    Convex spherical cap from pole (phi=0) down to phi_end.
-    phi=0 is the +Z pole (front of eye).
-    Results in a dome that bulges OUTWARD — correct for iris and cornea.
-    """
-    verts, uvs, faces = [], [], []
-    for ri in range(rings + 1):
-        phi = phi_end * ri / rings
-        sp, cp = math.sin(phi), math.cos(phi)
-        for si in range(segs):
-            theta = 2 * math.pi * si / segs
-            verts.append((
-                cx + r * sp * math.cos(theta),
-                cy + r * sp * math.sin(theta),
-                cz + r * cp,
-            ))
-            uvs.append((si / segs, ri / rings))
-    for ri in range(rings):
-        for si in range(segs):
-            a = ri * segs + si
-            b = ri * segs + (si + 1) % segs
-            c = (ri + 1) * segs + (si + 1) % segs
-            d = (ri + 1) * segs + si
-            faces.append((a, b, c, d))
-    return verts, uvs, faces
-
-
-def flat_disc(cx, cy, cz, r, segs=20):
-    """Flat disc at fixed z, facing +Z."""
-    verts, uvs, faces = [], [], []
-    verts.append((cx, cy, cz))
-    uvs.append((0.5, 0.5))
-    for i in range(segs):
-        a = 2 * math.pi * i / segs
-        verts.append((cx + r * math.cos(a), cy + r * math.sin(a), cz))
-        uvs.append((0.5 + 0.5 * math.cos(a), 0.5 + 0.5 * math.sin(a)))
-    for i in range(segs):
-        faces.append((0, i + 1, (i + 1) % segs + 1))
-    return verts, uvs, faces
+IRIS_ANGLE = math.radians(32)
+PUPIL_R = 0.14 * EYE_RADIUS
+IRIS_PX, SCLERA_PX = 256, 512
 
 
 # ---------------------------------------------------------------------------
-# OBJ writer
+# Textures
 # ---------------------------------------------------------------------------
 
-class ObjWriter:
-    def __init__(self):
-        self.verts = []
-        self.uvs   = []
-        self.faces = []
+def write_png(path, size, pixel):
+    """pixel(u, v) -> (r, g, b) from 0 to 1, with v pointing up as in OBJ."""
+    raw = bytearray()
+    for y in range(size):
+        row = bytearray()
+        for x in range(size):
+            row += bytes(min(255, max(0, round(255 * c)))
+                         for c in pixel((x + 0.5) / size, 1 - (y + 0.5) / size))
+        raw.append(1)                       # PNG "sub" filter, packs smaller
+        raw += row[:3] + bytes((row[i] - row[i - 3]) & 255 for i in range(3, len(row)))
 
-    def add(self, verts, uvs, faces, mat):
-        vb = len(self.verts)
-        ub = len(self.uvs)
-        self.verts.extend(verts)
-        self.uvs.extend(uvs)
-        for f in faces:
-            self.faces.append((mat, tuple((vb + vi + 1, ub + vi + 1) for vi in f)))
+    def chunk(tag, data):
+        return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
+    with open(path, 'wb') as fh:
+        fh.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 2, 0, 0, 0))
+                 + chunk(b'IDAT', zlib.compress(bytes(raw), 9)) + chunk(b'IEND', b''))
 
-    def tri_count(self):
-        return sum(len(f) - 2 for _, f in self.faces)
 
-    def write(self, path, mtl_text):
-        base = os.path.splitext(os.path.basename(path))[0]
-        with open(path, "w") as fh:
-            fh.write(f"mtllib {base}.mtl\n")
-            for v in self.verts:
-                fh.write(f"v {v[0]:.6f} {v[1]:.6f} {v[2]:.6f}\n")
-            for u in self.uvs:
-                fh.write(f"vt {u[0]:.6f} {u[1]:.6f}\n")
-            cur = None
-            for mat, face in self.faces:
-                if mat != cur:
-                    fh.write(f"usemtl {mat}\n")
-                    cur = mat
-                fh.write("f " + " ".join(f"{vi}/{ui}" for vi, ui in face) + "\n")
-        with open(path.replace(".obj", ".mtl"), "w") as fh:
-            fh.write(mtl_text)
+def step(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def iris_pixel(rgb):
+    """Radial fibres, a lighter ring near the pupil and a dark outer ring."""
+    rng = random.Random(7)
+    waves = [(rng.randint(9, 80), rng.uniform(0, TAU), rng.uniform(-4, 4)) for _ in range(14)]
+    inner = PUPIL_R / (EYE_RADIUS * math.sin(IRIS_ANGLE))
+
+    def pixel(u, v):
+        x, y = u - 0.5, v - 0.5
+        t, a = 2 * math.hypot(x, y), math.atan2(y, x)
+        fibre = sum(math.sin(n * a + p + w * t) for n, p, w in waves) / math.sqrt(len(waves))
+        ring = math.exp(-((t - inner - 0.13) / 0.09) ** 2)
+        shade = (0.95 + 0.24 * fibre + 0.45 * ring) * (1 - 0.72 * step(0.78, 1.0, t))
+        shade *= 0.55 + 0.45 * step(inner, inner + 0.07, t)
+        return tuple(c * shade + 0.05 * ring for c in rgb)
+    return pixel
+
+
+def sclera_pixel():
+    """Warm white that turns pink towards the back, with fine red veins."""
+    rng = random.Random(11)
+    size, veins = SCLERA_PX, {}
+
+    def grow(phi, a, stop, strength, branch):
+        drift = 0.0
+        start = phi
+        while phi > stop:
+            r = sclera_uv_radius(phi)
+            fade = strength * min(1.0, (phi - stop) / (0.5 * (start - stop)))
+            fx, fy = (0.5 + r * math.cos(a)) * size - 0.5, (0.5 + r * math.sin(a)) * size - 0.5
+            for ix in (math.floor(fx), math.floor(fx) + 1):
+                for iy in (math.floor(fy), math.floor(fy) + 1):
+                    k = fade * (1 - abs(fx - ix)) * (1 - abs(fy - iy))
+                    veins[ix, iy] = max(veins.get((ix, iy), 0), k)
+            drift = 0.93 * drift + rng.uniform(-0.0016, 0.0016)
+            a += drift
+            phi -= 0.004
+            if branch and rng.random() < 0.012:
+                grow(phi, a + rng.choice((-1, 1)) * 0.012, stop + rng.uniform(0.05, 0.35), fade * 0.8, False)
+
+    for i in range(30):
+        grow(math.radians(rng.uniform(95, 125)), TAU * (i + rng.random()) / 30,
+             math.radians(rng.uniform(38, 62)), rng.uniform(0.45, 0.95), True)
+
+    def pixel(u, v):
+        r = math.hypot(u - 0.5, v - 0.5)
+        phi = math.pi * min(1.0, 2 * r) ** (1 / 0.6)
+        pink = 0.30 * step(math.radians(60), math.radians(130), phi)
+        shade = 1 - 0.22 * (1 - step(IRIS_ANGLE, IRIS_ANGLE + 0.16, phi))     # soft edge at the iris
+        base = [c * shade for c in SCLERA_COLOR]
+        base = [b + (p - b) * pink for b, p in zip(base, (0.86, 0.52, 0.48))]
+        k = 0.75 * veins.get((round(u * size - 0.5), round(v * size - 0.5)), 0)
+        return [b + (p - b) * k for b, p in zip(base, (0.70, 0.12, 0.11))]
+    return pixel
 
 
 # ---------------------------------------------------------------------------
-# MTL generator — references Crimson Gaze texture maps
+# Materials
 # ---------------------------------------------------------------------------
 
-def make_mtl(iris_rgb, pupil_rgb, colorway_key):
-    diff_tex  = TEXTURES["diffuse"]
-    norm_tex  = TEXTURES["normal"]
-    rough_tex = TEXTURES["roughness"]
-
-    def mat(name, kd, ks, ns, ni, map_kd=None, map_bump=None, d=1.0, illum=2):
-        r, g, b = kd
-        sr, sg, sb = ks
-        lines = [
-            f"newmtl {name}",
-            f"Ns {ns:.1f}",
-            f"Ka 0.05 0.05 0.05",
-            f"Kd {r:.4f} {g:.4f} {b:.4f}",
-            f"Ks {sr:.4f} {sg:.4f} {sb:.4f}",
-            f"Ke 0.0 0.0 0.0",
-            f"Ni {ni:.4f}",
-            f"d {d:.2f}",
-            f"illum {illum}",
-        ]
+def make_mtl(pupil_rgb, key):
+    def mat(name, kd, ks, ns, ni, d=1.0, illum=2, map_kd=None):
+        lines = [f"newmtl {name}", f"Ns {ns:.1f}", "Ka 0.05 0.05 0.05",
+                 f"Kd {kd[0]:.4f} {kd[1]:.4f} {kd[2]:.4f}",
+                 f"Ks {ks[0]:.4f} {ks[1]:.4f} {ks[2]:.4f}",
+                 "Ke 0.0 0.0 0.0", f"Ni {ni:.4f}", f"d {d:.2f}", f"illum {illum}"]
         if map_kd:
             lines.append(f"map_Kd {map_kd}")
-        if map_bump:
-            lines.append(f"map_bump {map_bump}")
-            lines.append(f"norm {map_bump}")
         return "\n".join(lines) + "\n"
 
-    ir, ig, ib = iris_rgb
-
-    return (
-        # Sclera — warm white, diffuse texture carries vein detail
-        mat("sclera",
-            kd=SCLERA_COLOR, ks=(0.35, 0.35, 0.35), ns=90, ni=1.40,
-            map_kd=diff_tex, map_bump=norm_tex) + "\n" +
-
-        # Iris — colorway tint blended over diffuse, high specular
-        mat("iris",
-            kd=iris_rgb, ks=(0.50, 0.50, 0.50), ns=220, ni=1.45,
-            map_kd=diff_tex, map_bump=norm_tex) + "\n" +
-
-        # Pupil — near-black, mirror-like
-        mat("pupil",
-            kd=pupil_rgb, ks=(0.08, 0.08, 0.08), ns=600, ni=1.50) + "\n" +
-
-        # Cornea — clear glass dome, IOR 1.376, near-zero diffuse, max spec
-        # illum 4 = transparent + raytrace; d=0.92 slight transparency hint
-        mat("cornea",
-            kd=CORNEA_COLOR, ks=(0.95, 0.97, 1.00), ns=950, ni=1.376,
-            d=0.92, illum=4)
-    )
+    # The colour is in the images. Kd multiplies them, so it stays white here.
+    white = (1.0, 1.0, 1.0)
+    return "\n".join([
+        mat("sclera", white, (0.35, 0.35, 0.35), 90, 1.40, map_kd="crimson_gaze_sclera.png"),
+        mat("iris", white, (0.50, 0.50, 0.50), 220, 1.45, map_kd=f"crimson_gaze_iris_{key}.png"),
+        mat("pupil", pupil_rgb, (0.08, 0.08, 0.08), 600, 1.50),
+        mat("cornea", CORNEA_COLOR, (0.95, 0.97, 1.00), 950, 1.376, d=CORNEA_ALPHA, illum=4),
+    ])
 
 
-# ---------------------------------------------------------------------------
-# Build one anatomically correct eye
-# ---------------------------------------------------------------------------
-
-def build_eye(colorway_key):
-    c = COLORWAYS[colorway_key]
-    w = ObjWriter()
-    R = EYE_R
-
-    # 1. Sclera — full UV sphere (eye globe)
-    v, u, f = uv_sphere(0, 0, 0, R, segs=20, rings=14)
-    w.add(v, u, f, "sclera")
-
-    # 2. Iris — CONVEX cap sitting on front of sclera
-    #    phi_end = ~32° gives a nicely rounded iris ring that matches the
-    #    anatomy: iris fills roughly 30–35% of the visible globe front.
-    #    We use a slightly smaller radius (R * 0.995) so it sits just inside
-    #    the sclera surface, preventing z-fighting.
-    IRIS_PHI = math.radians(32)
-    v, u, f = convex_cap(0, 0, 0, R * 0.997, IRIS_PHI, segs=24, rings=8)
-    w.add(v, u, f, "iris")
-
-    # 3. Pupil — small flat disc at the front pole of the iris cap
-    #    z offset: R * cos(0) = R, pulled in slightly
-    PUPIL_R = R * 0.14          # pupil ≈ 14% of globe radius
-    PUPIL_Z = R * 0.992         # just behind cornea inner surface
-    v, u, f = flat_disc(0, 0, PUPIL_Z, PUPIL_R, segs=20)
-    w.add(v, u, f, "pupil")
-
-    # 4. Cornea — larger convex clear dome over the whole front face
-    #    phi_end = ~40° covers the entire iris + limbus area.
-    #    Radius slightly larger (R * 1.012) so it floats over iris and sclera.
-    CORNEA_PHI = math.radians(40)
-    v, u, f = convex_cap(0, 0, 0, R * 1.012, CORNEA_PHI, segs=24, rings=7)
-    w.add(v, u, f, "cornea")
-
-    mtl = make_mtl(c["iris"], c["pupil"], colorway_key)
-    return w, mtl
+def build_eye():
+    return eye_parts(IRIS_ANGLE, PUPIL_R, 0.7, segs=32, globe_rings=12, cornea_rings=4)
 
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-
-counts = {}
-for key, data in COLORWAYS.items():
-    w, mtl = build_eye(key)
-    path = os.path.join(OUT, f"crimson_gaze_{key}.obj")
-    w.write(path, mtl)
-    counts[key] = w.tri_count()
-    print(f"  crimson_gaze_{key}.obj  {w.tri_count()} tris  — {data['label']}")
-
-print(f"\nTotal colorways: {len(counts)}  |  avg tris: {sum(counts.values())//len(counts)}")
-print("Done.")
+if __name__ == '__main__':
+    os.makedirs(OUT, exist_ok=True)
+    write_png(os.path.join(OUT, "crimson_gaze_sclera.png"), SCLERA_PX, sclera_pixel())
+    for key, data in COLORWAYS.items():
+        parts = build_eye()
+        write_png(os.path.join(OUT, f"crimson_gaze_iris_{key}.png"), IRIS_PX, iris_pixel(data["iris"]))
+        write_obj(os.path.join(OUT, f"crimson_gaze_{key}.obj"), parts, make_mtl(data["pupil"], key))
+        print(f"  crimson_gaze_{key}.obj  {tri_count(parts)} tris  — {data['label']}")

@@ -2,8 +2,9 @@
 
 **Pipeline:** BC Build Pipeline  
 **Scale:** 12 mm radius (standard FiveM eye prop)  
-**Geometry per eye:** sclera + iris disc + pupil disc + cornea cap  
-**Tris per eye:** 588  
+**Geometry per eye:** sclera + iris + pupil + clear cornea, sealed edge to edge  
+**Tris per eye:** 792 (`*_eye.obj`), 1 248 (`crimson_gaze_*.obj`)  
+**Orientation:** front is +Z
 
 ---
 
@@ -26,7 +27,7 @@
 | `sclera` | White of eye | Warm white, Ns 80, slight spec |
 | `iris` | Colored ring | High spec Ns 200, colorway-specific Kd |
 | `pupil` | Black centre | Near-black, Ns 500 |
-| `cornea` | Dome overlay | Near-white, Ns 900, Ni 1.37 (glass-like) |
+| `cornea` | Dome overlay | Clear (d 0.06), Ns 900, Ni 1.37. Needs a see-through material in the game |
 
 ---
 
@@ -34,4 +35,9 @@
 
 ```bash
 python3 scripts/build_eyeballs.py
+python3 scripts/build_crimson_gaze_eyes.py
+python3 scripts/check_models.py
 ```
+
+The Crimson Gaze images (`crimson_gaze_*.png`) are drawn by the script. They replace the
+original texture images, which were never in this repository.
