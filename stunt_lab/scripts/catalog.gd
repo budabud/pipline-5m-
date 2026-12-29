@@ -11,8 +11,8 @@ const Dome := preload("res://scripts/dome.gd")
 const TRICKS := {
 	"uppercut": {"mode": "nose", "deg": 27.0, "sweet": 0.7, "rise_s": 0.34, "v": 25.0, "time_k": 0.5, "soft_k": 0.0, "color": Color(1.0, 0.75, 0.05)},
 	"tail_slapper": {"mode": "tail", "deg": 22.0, "sweet": 0.7, "rise_s": 0.34, "v": 25.0, "time_k": 0.5, "soft_k": 0.75, "color": Color(1.0, 0.45, 0.05)},
-	"barrel": {"mode": "right", "deg": 43.0, "sweet": 0.65, "rise_s": 0.26, "hinge_x": -1.8, "width": 6.0, "v": 25.0, "time_k": 0.5, "soft_k": 0.75, "color": Color(0.15, 0.75, 1.0)},
-	"cork": {"mode": "cork", "deg": 30.0, "sweet": 0.6, "rise_s": 0.31, "skew": 22.0, "hinge_x": 0.0, "width": 8.0, "v": 25.0, "time_k": 0.5, "soft_k": 0.5, "color": Color(0.75, 0.3, 1.0)},
+	"barrel": {"mode": "right", "deg": 48.0, "sweet": 0.65, "rise_s": 0.3, "hinge_x": -1.8, "width": 6.0, "v": 25.0, "time_k": 0.5, "soft_k": 0.75, "color": Color(0.15, 0.75, 1.0)},
+	"cork": {"mode": "cork", "deg": 42.0, "sweet": 0.75, "rise_s": 0.26, "skew": 55.0, "hinge_x": -1.5, "width": 8.0, "v": 25.0, "time_k": 0.5, "soft_k": 0.5, "color": Color(0.75, 0.3, 1.0)},
 	"triple": {"mode": "nose", "deg": 30.0, "sweet": 0.7, "rise_s": 0.2, "v": 25.0, "time_k": 0.8, "soft_k": 0.75, "color": Color(1.0, 0.2, 0.35)},
 }
 const STRIP := 14.0

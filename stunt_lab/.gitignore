@@ -2,3 +2,4 @@
 out/
 *.uid
 *.import
+__pycache__/

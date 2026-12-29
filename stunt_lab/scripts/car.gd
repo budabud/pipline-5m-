@@ -10,6 +10,7 @@ const MOUNTS: Array[Vector3] = [Vector3(-0.822, 0.533, -1.5), Vector3(0.822, 0.5
 const RADII := [0.371, 0.371, 0.368, 0.368]
 const REST := 0.44
 const TRAVEL := 0.26
+const DROOP := 0.16           # wheels still count as touching this far past full reach
 const SPRING := 39500.0
 const DAMPER := 4250.0
 const ANTI_ROLL := 6500.0
@@ -21,6 +22,9 @@ const HULL := [Vector3(-.82, .48, -1.38), Vector3(.82, .48, -1.38), Vector3(-.82
 	Vector3(-.88, 1.30, -2.18), Vector3(.88, 1.30, -2.18), Vector3(-.88, 1.30, 2.22), Vector3(.88, 1.30, 2.22)]
 
 var target_speed := 25.0
+var downforce := 0.0          # N per (m/s)^2; the game's value is not known, 0 is the harder case
+var inverted_time := 0.0
+var _last_vy := 0.0
 var path: Array = []
 var path_index := 0
 var grounded := 4
@@ -126,7 +130,7 @@ func _physics_process(delta: float) -> void:
 	grounded = 0
 	for i in 4:
 		var mount: Vector3 = xf * MOUNTS[i]
-		var q := PhysicsRayQueryParameters3D.create(mount + up * 0.3, mount - up * (REST + RADII[i]))
+		var q := PhysicsRayQueryParameters3D.create(mount + up * 0.3, mount - up * (REST + RADII[i] + DROOP))
 		q.collision_mask = 1
 		var hit := space.intersect_ray(q)
 		var spring_len := REST
@@ -172,6 +176,7 @@ func _physics_process(delta: float) -> void:
 		var lever := point + up * (com - point).dot(up) * 0.6 - global_position
 		apply_force(side * f_side + fwd * f_fwd, lever)
 
+	_press(hits, up, delta)
 	_pad_cool = maxf(0.0, _pad_cool - delta)
 	boost_hold = maxf(0.0, boost_hold - delta)
 	_belly_guard()
@@ -186,6 +191,31 @@ func _belly_guard() -> void:
 	if absf(local.z) > 0.15:
 		local.z = signf(local.z) * 0.15
 		angular_velocity = global_transform.basis * local
+
+
+## The game's wall ride: downforce, plus extra push into anything steeper than
+## about 39 degrees once over 18 m/s. On the shell it never fades; on a moving
+## piece it lets go after 3 s upside down.
+func _press(hits: Array, up: Vector3, delta: float) -> void:
+	if grounded == 0:
+		inverted_time = 0.0
+		return
+	var n := Vector3.ZERO
+	var on_shell := false
+	for hit in hits:
+		if not hit.is_empty():
+			n += hit.normal
+			on_shell = on_shell or (hit.collider as Object).has_meta("shell")
+	n = n.normalized()
+	inverted_time = inverted_time + delta if n.y < -0.25 else 0.0
+	var fade := 1.0 if on_shell else clampf(1.0 - (inverted_time - 3.0) / 0.8, 0.0, 1.0)
+	var speed := linear_velocity.length()
+	var push := speed * speed * downforce
+	if n.y < 0.78 and speed > 18.0:
+		var glue := clampf((speed - 16.0) / 32.0, 0.0, 1.6) * mass * 28.0
+		apply_central_force(-n * (push + glue) * fade)
+	else:
+		apply_central_force(-up * push * fade)
 
 
 ## Pure pursuit: aim a set distance further along the line than where the truck is
@@ -235,13 +265,14 @@ func _track_jump(delta: float) -> void:
 	_was_air = grounded == 0
 	if airborne:
 		if air_time == 0.0:
-			_jump = {"start": com, "pitch": 0.0, "roll": 0.0, "yaw": 0.0, "peak": com.y, "speed": linear_velocity.length()}
+			_jump = {"start": com, "impact": 0.0, "pitch": 0.0, "roll": 0.0, "yaw": 0.0, "peak": com.y, "speed": linear_velocity.length()}
 		air_time += delta
 		var w := global_transform.basis.inverse() * angular_velocity
 		_jump.pitch += rad_to_deg(w.x * delta)
 		_jump.roll += rad_to_deg(w.z * delta)
 		_jump.yaw += rad_to_deg(w.y * delta)
 		_jump.peak = max(_jump.peak, com.y)
+		_last_vy = linear_velocity.y
 	else:
 		if air_time > 0.35:
 			var start: Vector3 = _jump.start
@@ -258,5 +289,7 @@ func _track_jump(delta: float) -> void:
 				"land_z": snappedf(com.z, 0.1),
 				"start_x": snappedf(start.x, 0.1),
 				"start_z": snappedf(start.z, 0.1),
+				"impact": snappedf(-_last_vy, 0.1),
+				"land_y": snappedf(com.y, 0.1),
 			})
 		air_time = 0.0

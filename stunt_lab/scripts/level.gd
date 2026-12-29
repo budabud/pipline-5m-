@@ -1,15 +1,20 @@
 extends Node3D
 ## LEVEL 1, "THE SWEEP": seven trick stations on a fast ring near the walls of a
-## 450 x 320 m arena, with punch domes in the middle. Station spacing comes from
-## the flight distances measured in the lab.
+## 450 x 320 m arena with punch domes in the middle, plus fourteen hits up the
+## walls and just over the edge of the roof (upper.gd).
+##   godot --path . level.tscn                                   watch a floor lap
+##   godot --path . level.tscn -- --station=3 --copy=0           one wall or roof hit
 ##   godot --headless --path . --fixed-fps 60 level.tscn -- --test --offset=1 --pace=1.0
-##   godot --path . level.tscn -- --map
-##   godot --path . --write-movie out/run.avi --fixed-fps 30 level.tscn -- --film
+##   godot --path . level.tscn -- --map      (or --map-upper)
+##   godot --path . --write-movie out/run.avi --fixed-fps 30 level.tscn -- --film [--station=n]
 
 const Car := preload("res://scripts/car.gd")
 const Catalog := preload("res://scripts/catalog.gd")
 const Shapes := preload("res://scripts/shapes.gd")
 const Dome := preload("res://scripts/dome.gd")
+const Shell := preload("res://scripts/shell.gd")
+const Upper := preload("res://scripts/upper.gd")
+const Score := preload("res://scripts/score.gd")
 
 const HALF_X := 170.0          # the ring, inside the 225 x 160 half-axes of the arena
 const HALF_Z := 112.0
@@ -39,6 +44,12 @@ var banner: Label
 var combo := 0
 var best := 0
 var banner_time := 0.0
+var station := -1              # >= 0: drive that wall or roof station instead of the lap
+var station_copy := 0
+var speed := Upper.SPEED
+var pieces := {}
+var hit_at := -1.0             # when the station's plate fired
+var rest_at := -1.0            # two seconds after it came down
 
 
 func _ready() -> void:
@@ -49,14 +60,27 @@ func _ready() -> void:
 			mode = "film"
 		elif a == "--map":
 			mode = "map"
+		elif a == "--map-upper":
+			mode = "map-upper"
 		elif a.begins_with("--offset="):
 			offset = a.substr(9).to_float()
 		elif a.begins_with("--pace="):
 			pace = a.substr(7).to_float()
+		elif a.begins_with("--station="):
+			station = a.substr(10).to_int()
+		elif a.begins_with("--copy="):
+			station_copy = a.substr(7).to_int()
+		elif a.begins_with("--speed="):
+			speed = a.substr(8).to_float()
 	_ring()
 	_floor()
-	_walls()
-	_pieces()
+	var shell := Shell.build(not mode.begins_with("map"))
+	add_child(shell)
+	# Each picture shows one layer; driving has both.
+	if mode != "map-upper":
+		_pieces()
+	if mode != "map":
+		pieces = Upper.place_all(self)
 	_add_truck()
 	if mode != "test":
 		_dress()
@@ -90,8 +114,9 @@ func _ring() -> void:
 
 func _floor() -> void:
 	var body := StaticBody3D.new()
+	body.set_meta("shell", true)
 	var box := BoxShape3D.new()
-	box.size = Vector3(520, 2, 400)
+	box.size = Vector3(470, 2, 340)
 	var cs := CollisionShape3D.new()
 	cs.shape = box
 	body.add_child(cs)
@@ -103,17 +128,6 @@ func _floor() -> void:
 	mi.material_override = _floor_material()
 	body.add_child(mi)
 	add_child(body)
-
-
-## The arena's cove: the floor curves up into the wall on a 16 m radius.
-func _walls() -> void:
-	var fn := func(u: float, w: float) -> Vector3:
-		var a := TAU * u
-		var t := (w + 0.5) * PI * 0.5
-		var inset := 16.0 * (1.0 - sin(t))
-		return Vector3((225.0 - inset) * cos(a), 16.0 * (1.0 - cos(t)), (160.0 - inset) * sin(a))
-	var shell := Shapes.solid(fn, 96, 6, Color(0.12, 0.2, 0.42), false)
-	add_child(shell)
 
 
 func _pieces() -> void:
@@ -150,6 +164,9 @@ func _floor_material() -> StandardMaterial3D:
 
 func _add_truck() -> void:
 	car = Car.new()
+	if station >= 0:
+		_add_route_truck()
+		return
 	var fwd: Vector3 = sides[0][1]
 	var right := fwd.cross(Vector3.UP)
 	car.transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), sides[0][0] + fwd * -2.0 + right * offset + Vector3(0, Car.REST_Y, 0))
@@ -161,23 +178,40 @@ func _add_truck() -> void:
 		path.append(here + (next - here).normalized().cross(Vector3.UP) * offset)
 	car.path = path + path.slice(0, 20)
 	car.path_index = 0
+	_watch_truck()
+
+
+func _add_route_truck() -> void:
+	var r := Upper.route(station, station_copy)
+	var path := Upper.path(r, offset)
+	var f: Vector3 = (path[1] - path[0]).normalized()
+	car.transform = Shell.mount(path[0] + Vector3(0, Car.REST_Y, 0), Vector3.UP, f)
+	car.linear_velocity = f * 30.0
+	car.path = path
+	car.target_speed = speed
+	_watch_truck()
+
+
+func _watch_truck() -> void:
 	add_child(car)
 	car.jump_done.connect(func(r: Dictionary) -> void:
 		r.at = snappedf(clock, 0.01)
+		r.after_hit = hit_at >= 0.0
 		jumps.append(r)
 		if mode != "test":
 			_announce(r))
 
 
 static func trick_name(r: Dictionary) -> String:
+	if not Score.paid(r):
+		return ""
 	var f: float = r.flip
 	var ro: float = r.roll
 	var sp: float = r.spin
-	if sqrt(f * f + ro * ro + sp * sp) < 300.0:
-		return ""
-	if absf(ro) > 120.0 and absf(f) > 120.0:
-		return "CORKSCREW"
-	var turns := maxi(1, int((maxf(absf(f), maxf(absf(ro), absf(sp))) + 60.0) / 360.0))
+	var big := maxf(absf(f), maxf(absf(ro), absf(sp)))
+	if big < 300.0:
+		return "CARTWHEEL"
+	var turns := int((big - 300.0) / 360.0) + 1
 	var many: String = ["", "", "DOUBLE ", "TRIPLE ", "QUAD "][mini(turns, 4)]
 	if absf(f) >= absf(ro) and absf(f) >= absf(sp):
 		return many + ("BACKFLIP" if f > 0 else "FRONT FLIP")
@@ -190,6 +224,8 @@ func _announce(r: Dictionary) -> void:
 	var trick := trick_name(r)
 	if trick == "":
 		return
+	if station >= 0:
+		trick = Upper.HITS[Upper.STATIONS[station][0]].name
 	if r.upright > 0.6:
 		combo += 1
 		best = maxi(best, combo)
@@ -200,19 +236,41 @@ func _announce(r: Dictionary) -> void:
 	banner_time = 2.0
 
 
+func _station_tick() -> void:
+	var piece = pieces["%d:%d" % [station, station_copy]]
+	if hit_at < 0.0 and piece.fires > 0:
+		hit_at = clock
+	# Stop 2 s after the last landing, so a second launch gets to finish too.
+	var after := jumps.filter(func(j: Dictionary) -> bool: return j.after_hit)
+	if not after.is_empty() and car.air_time == 0.0:
+		rest_at = after.back().at + 2.0
+		car.path = []          # down again: hold the wheel straight
+	if mode == "film" and (clock > 14.0 or (rest_at > 0.0 and clock >= rest_at - 0.6)):
+		get_tree().quit()
+	if mode == "test" and (clock > 15.0 or (rest_at > 0.0 and clock >= rest_at and car.air_time == 0.0)):
+		print("RUN ", JSON.stringify({"station": station, "copy": station_copy, "hit": hit_at >= 0.0,
+			"upright": snappedf(car.global_transform.basis.y.y, 0.01), "jumps": jumps}))
+		get_tree().quit()
+
+
 func _physics_process(delta: float) -> void:
 	clock += delta
+	if station >= 0:
+		if camera:
+			_follow(delta)
+		_station_tick()
+		return
 	var i: int = mini(car.path_index + 1, car.path.size() - 1) % line.size()
 	var want: float = line_speed[i]
 	car.target_speed = want * pace
-	if camera and mode != "map":
+	if camera and not mode.begins_with("map"):
 		_follow(delta)
 	var lapped: bool = car.path_index >= line.size()
 	if mode == "test" and (lapped or clock > 90.0):
 		print("RUN ", JSON.stringify({"offset": offset, "pace": pace, "lap": lapped, "time": snappedf(clock, 0.1),
 			"upright": snappedf(car.global_transform.basis.y.y, 0.01), "jumps": jumps}))
 		get_tree().quit()
-	if mode == "film" and (lapped or clock > 75.0):
+	if mode == "film" and station < 0 and (lapped or clock > 75.0):
 		get_tree().quit()
 
 
@@ -239,6 +297,15 @@ func _dress() -> void:
 	if mode == "map":
 		_map_view(ui)
 		return
+	if mode == "map-upper":
+		_upper_map_view(ui)
+		return
+	if station >= 0:
+		# The sun cannot light a roof from underneath.
+		var fill := DirectionalLight3D.new()
+		fill.rotation_degrees = Vector3(60, -40, 0)
+		fill.light_energy = 0.7
+		add_child(fill)
 	label = _text(ui, Vector2(20, 14), 22)
 	banner = _text(ui, Vector2(0, 62), 46)
 	banner.size = Vector2(960, 60)
@@ -257,13 +324,13 @@ func _map_view(ui: CanvasLayer) -> void:
 	camera.position = Vector3(0, 400, 0)
 	camera.rotation_degrees = Vector3(-90, 0, 0)
 	var title := _text(ui, Vector2(16, 6), 26)
-	title.text = "LEVEL 1: THE SWEEP"
+	title.text = "LEVEL 1: THE SWEEP (floor)"
 	# The driving line.
 	for i in line.size():
 		_stripe(line[i], line[(i + 1) % line.size()], 1.1, Color(0.85, 0.88, 1.0), 0.3)
 	# Each jump: a coloured flight from the plate to where the truck lands.
-	var flights := {"barrel": 27.0, "uppercut": 55.0, "cork": 53.0, "tail_slapper": 55.0, "triple": 65.0}
-	var names := {"barrel": "ROLL", "uppercut": "BACKFLIP", "cork": "CORKSCREW",
+	var flights := [22.0, 54.0, 22.0, 72.0, 49.0, 53.0, 63.0]     # measured in a test lap
+	var names := {"barrel": "ROLL", "uppercut": "BACKFLIP", "cork": "DOUBLE BACKFLIP",
 		"tail_slapper": "FRONT FLIP", "triple": "TRIPLE FLIP"}
 	for i in 8:
 		await get_tree().process_frame
@@ -273,7 +340,7 @@ func _map_view(ui: CanvasLayer) -> void:
 		var side: Array = sides[st[0]]
 		var fwd: Vector3 = side[1]
 		var lift: Vector3 = side[0] + fwd * (st[1] + Catalog.STRIP + 10.0)
-		var land: Vector3 = lift + fwd * flights[st[2]]
+		var land: Vector3 = lift + fwd * flights[n - 1]
 		var color: Color = Catalog.TRICKS[st[2]].color
 		_stripe(lift, land, 3.6, color, 2.0)
 		var dot := MeshInstance3D.new()
@@ -288,9 +355,9 @@ func _map_view(ui: CanvasLayer) -> void:
 		var inward := fwd.cross(Vector3.UP)
 		if inward.dot(-lift) < 0:
 			inward = -inward
-		var p := camera.unproject_position((lift + land) * 0.5 + inward * (17.0 if absf(fwd.x) > 0.5 else 40.0))
-		var l := _text(ui, p + Vector2(-70, -12), 16)
-		l.size = Vector2(140, 20)
+		var p := camera.unproject_position((lift + land) * 0.5 + inward * (17.0 if absf(fwd.x) > 0.5 else 52.0))
+		var l := _text(ui, p + Vector2(-90, -12), 16)
+		l.size = Vector2(180, 20)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.text = "%d %s" % [n, names[st[2]]]
 		l.add_theme_color_override("font_color", color.lightened(0.35))
@@ -302,7 +369,7 @@ func _map_view(ui: CanvasLayer) -> void:
 	var key := _text(ui, camera.unproject_position(Vector3(0, 0, 48)) + Vector2(-190, -10), 14)
 	key.size = Vector2(380, 20)
 	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	key.text = "green = boost    colour bar = flight    dot = landing"
+	key.text = "blue pad = boost    colour bar = flight    dot = landing"
 	# Which way to drive.
 	for side in sides:
 		var f: Vector3 = side[1]
@@ -314,6 +381,64 @@ func _map_view(ui: CanvasLayer) -> void:
 	await RenderingServer.frame_post_draw
 	DirAccess.make_dir_recursive_absolute("res://out")
 	get_viewport().get_texture().get_image().save_png("res://out/map.png")
+	get_tree().quit()
+
+
+func _upper_map_view(ui: CanvasLayer) -> void:
+	car.visible = false
+	car.freeze = true
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 360.0
+	camera.position = Vector3(66, 400, 0)          # room for a legend on the right
+	camera.rotation_degrees = Vector3(-90, 0, 0)
+	var column := 1280.0 * get_viewport().get_visible_rect().size.x / 1600.0
+	for i in 8:
+		await get_tree().process_frame
+	for copy in 2:
+		for i in Upper.STATIONS.size():
+			var hit: Dictionary = Upper.HITS[Upper.STATIONS[i][0]]
+			var r := Upper.route(i, copy)
+			var u := Upper.strip_u(r) - 8.0
+			var last: Vector3 = Upper.spot(r, u)[0]
+			while u < Upper.plate_u(r):
+				u = minf(u + 4.0, Upper.plate_u(r))
+				var next: Vector3 = Upper.spot(r, u)[0]
+				_stripe(last, next, 1.4, hit.color, 80.0 - last.y)
+				last = next
+			var roof: bool = hit.kind == "crown"
+			var mark := MeshInstance3D.new()
+			if roof:
+				var disc := CylinderMesh.new()
+				disc.top_radius = 6.0
+				disc.bottom_radius = 6.0
+				disc.height = 0.5
+				mark.mesh = disc
+			else:
+				var square := BoxMesh.new()
+				square.size = Vector3(11, 0.5, 11)
+				mark.mesh = square
+			mark.material_override = Shapes.material(hit.color, 1.0)
+			mark.position = Vector3(last.x, 90.0, last.z)
+			add_child(mark)
+			var inward := Vector3(-last.x / Shell.A, 0, -last.z / Shell.B).normalized()
+			var tag := _text(ui, camera.unproject_position(mark.position + inward * 15.0) + Vector2(-10, -14), 20)
+			tag.text = str(i + 1)
+			tag.add_theme_color_override("font_color", hit.color.lightened(0.35))
+	for d in Upper.ROOF_DOMES:
+		_stripe(Vector3(d.x - 5, 0, d.y), Vector3(d.x + 5, 0, d.y), 10.0, Color(1.0, 0.2, 0.35), 80.0)
+	var width := get_viewport().get_visible_rect().size
+	_text(ui, Vector2(column, width.y * 0.04), 26).text = "LEVEL 1\nTHE SWEEP\nwalls + roof"
+	for i in Upper.STATIONS.size():
+		var hit: Dictionary = Upper.HITS[Upper.STATIONS[i][0]]
+		var row := _text(ui, Vector2(column, width.y * (0.24 + i * 0.036)), 16)
+		row.text = "%d  %s" % [i + 1, hit.name]
+		row.add_theme_color_override("font_color", hit.color.lightened(0.35))
+	_text(ui, Vector2(column, width.y * 0.54), 14).text = "square = on the wall\ncircle = on the roof\nline = climb to it\nblue pad = boost\nred blocks = roof domes\n\nSame number = same\nstunt on both sides.\n\nClimb the same way\nround as the floor lap."
+	for i in 4:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	DirAccess.make_dir_recursive_absolute("res://out")
+	get_viewport().get_texture().get_image().save_png("res://out/map_upper.png")
 	get_tree().quit()
 
 
@@ -337,7 +462,40 @@ func _text(parent: Node, pos: Vector2, size: int) -> Label:
 	return l
 
 
+## Chase camera for the walls and roof: ride on the surface's side of the truck,
+## and in the air swing out toward the middle of the arena.
+func _follow_upper(delta: float) -> void:
+	var vel := car.linear_velocity
+	var at := car.position
+	var air: bool = car.air_time > 0.12
+	var forward := vel.normalized() if vel.length() > 3.0 else -car.global_transform.basis.z
+	var want: Vector3
+	if air:
+		var centre := Vector3(-at.x, 0, -at.z).normalized()
+		var flat := Vector3(vel.x, 0, vel.z).normalized()
+		want = at + centre * 17.0 - flat * 7.0 + Vector3(0, 4.0 if at.y < 30.0 else -5.0, 0)
+	else:
+		want = at - forward * 12.0 + car.global_transform.basis.y * 6.0
+	want.y = clampf(want.y, 2.5, Shell.ROOF - 3.0)
+	var edge := Vector2(want.x / (Shell.A - 4.0), want.z / (Shell.B - 4.0)).length()
+	if edge > 1.0:
+		want.x /= edge
+		want.z /= edge
+	camera.position = camera.position.lerp(want, 1.0 - exp(-5.0 * delta))
+	camera.look_at(at + forward * 2.0)
+	# The camera crosses in front of the plate as it swings round: do not let it block the shot.
+	var piece: Node3D = pieces["%d:%d" % [station, station_copy]]
+	piece.visible = camera.position.distance_to(piece.global_position) > 0.6 * camera.position.distance_to(at)
+	banner_time -= delta
+	banner.visible = banner_time > 0.0
+	var hit: Dictionary = Upper.HITS[Upper.STATIONS[station][0]]
+	label.text = "%s     %d mph     %d m up" % [hit.name, int(vel.length() * 2.237), int(at.y)]
+
+
 func _follow(delta: float) -> void:
+	if station >= 0:
+		_follow_upper(delta)
+		return
 	var vel := car.linear_velocity
 	var flat := Vector3(vel.x, 0, vel.z)
 	if flat.length() < 3.0:

@@ -26,10 +26,12 @@ var _rise := 0.26
 var _deg := 22.0
 var hinge_x := -1.0     # side plates: hinge line, metres from the truck's centre
 var skew := 45.0        # cork only: 0 is a pure backflip, 90 a pure roll
+var mirrored := false   # cork only: kick the far left corner instead
 var _line := 0.0        # where across the plate the truck is that fired it
 var _slab: Array[Node3D] = []
 var color := Color(1.0, 0.75, 0.05)
 var fires := 0
+var only: Node = null   # test lanes: react to this truck alone
 
 var _home := Transform3D()
 var _t := -1.0
@@ -52,7 +54,7 @@ func _ready() -> void:
 	var bm := BoxMesh.new()
 	bm.size = size
 	mi.mesh = bm
-	mi.material_override = _mat(color.darkened(0.35), 0.0)
+	mi.material_override = _mat(color.darkened(0.35), 0.35)
 	mi.position = cs.position
 	add_child(mi)
 	# A bright bar along the edge that jumps.
@@ -85,9 +87,9 @@ func _mat(c: Color, glow: float) -> StandardMaterial3D:
 
 
 func _shift() -> float:
-	if mode == "right" or mode == "cork":
+	if mode == "right" or (mode == "cork" and not mirrored):
 		return _line + hinge_x + width * 0.5
-	if mode == "left":
+	if mode == "left" or mode == "cork":
 		return _line - hinge_x - width * 0.5
 	return 0.0
 
@@ -96,6 +98,8 @@ func _hinge() -> Array:
 	match mode:
 		"cork":
 			var a := deg_to_rad(skew)
+			if mirrored:
+				return [Vector3(_line - hinge_x, 0, 0), Vector3(cos(a), 0, -sin(a))]
 			return [Vector3(_line + hinge_x, 0, 0), Vector3(cos(a), 0, sin(a))]
 		"tail":
 			return [Vector3(0, 0, -length), Vector3.LEFT]
@@ -142,7 +146,7 @@ func _physics_process(delta: float) -> void:
 
 ## Fire early enough that the truck is at the sweet spot when the plate tops out.
 func _watch() -> void:
-	for truck in get_tree().get_nodes_in_group("trick_target"):
+	for truck in [only] if only else get_tree().get_nodes_in_group("trick_target"):
 		var p: Vector3 = global_transform.affine_inverse() * (truck as Node3D).global_position
 		var v: Vector3 = global_transform.basis.inverse() * (truck as RigidBody3D).linear_velocity
 		if -v.z < 8.0 or absf(p.x) > maxf(width * 0.5, 8.0) or absf(p.y) > 2.0:

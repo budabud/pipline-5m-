@@ -1,6 +1,7 @@
 extends AnimatableBody3D
-## PUNCH DOME: a round, low dome that can be hit from any side. As the truck
-## crosses it, it punches straight up. Hit dead centre it tips for a flip; hit on
+## PUNCH DOME: a round, low dome that can be hit from any side, on the floor, a
+## wall or the roof. As the truck crosses it, it punches straight out of the
+## surface. Hit dead centre it tips for a flip; hit on
 ## a flank it tips sideways for a roll; in between gives a corkscrew.
 ## Contact does all the work.
 
@@ -12,6 +13,7 @@ var flip_deg := 22.0
 var roll_deg := 38.0
 var color := Color(1.0, 0.2, 0.35)
 var fires := 0
+var only: Node = null   # test lanes: react to this truck alone
 
 var _home := Transform3D()
 var _t := -1.0
@@ -94,19 +96,21 @@ func _physics_process(delta: float) -> void:
 			_t = -1.0
 			_cool = 0.5
 	var now := _pose(_t)
-	transform = Transform3D(now.basis * _home.basis, _home.origin + now.origin)
+	transform = _home * now
 	var turn := (now.basis * before.basis.inverse()).get_rotation_quaternion()
+	var out: Basis = (get_parent() as Node3D).global_transform.basis * _home.basis
 	var w := Vector3.ZERO
 	if turn.get_angle() > 0.00001:
-		w = turn.get_axis() * turn.get_angle() / delta
+		w = out * turn.get_axis() * turn.get_angle() / delta
 	set_meta("ground_w", w)
-	set_meta("ground_v", (now.origin - before.origin) / delta)
+	set_meta("ground_v", out * ((now.origin - before.origin) / delta))
 
 
 func _watch() -> void:
-	for truck in get_tree().get_nodes_in_group("trick_target"):
-		var to: Vector3 = global_position - (truck as Node3D).global_position
-		var v: Vector3 = (truck as RigidBody3D).linear_velocity
+	for truck in [only] if only else get_tree().get_nodes_in_group("trick_target"):
+		# Everything here is in the dome's own frame: +Y is out of the surface.
+		var to: Vector3 = -(global_transform.affine_inverse() * (truck as Node3D).global_position)
+		var v: Vector3 = global_transform.basis.inverse() * (truck as RigidBody3D).linear_velocity
 		var flat := Vector3(v.x, 0, v.z)
 		if flat.length() < 8.0 or absf(to.y) > 3.0:
 			continue
