@@ -34,7 +34,9 @@ check(m.lods.every(l => l.parts.every(p => { let good = 0, all = 0; for (let t =
 // 3. levels made by the builder are used as they are
 const own = optimizeModel([{ ...box([-1, -1, -1], [1, 1, 1], 'a'), levels: [box([-1, -1, -1], [1, 1, 1.01], 'a'), null, null] }]);
 check(own.lods.length === 2 && Math.abs(own.lods[1].from - SWITCH[0] - 1.7) < 0.1 && own.lods[1].parts[0].verts.some(v => Math.abs(v.p[2] - 1.01) < 1e-4), "a builder's own levels are kept");
-const later = optimizeModel([box([-1, -1, -1], [1, 1, 1], 'a'), { mat: 'far', pos: [], uv: [], idx: [], levels: [box([-1, -1, 1.1], [1, 1, 1.2], 'far'), null, null] }]);
+const later = optimizeModel([{ ...box([-1, -1, -1], [1, 1, 1], 'a'), levels: [{ mat: 'a', pos: [], uv: [], idx: [] }, null, null] }, { mat: 'far', pos: [], uv: [], idx: [], levels: [box([-1, -1, 1.1], [1, 1, 1.2], 'far'), null, null] }]);
 check(later.lods[0].parts.length === 1 && later.lods[1].parts.some(p => p.mat === 'far' && p.tris.length === 36), 'a part that exists only at a distance appears there');
+const heavy = optimizeModel([{ ...box([-1, -1, -1], [1, 1, 1], 'a'), levels: [join([box([-1, -1, -1], [1, 1, 1], 'a'), box([1, 1, 1], [2, 2, 2], 'a')]), null, null] }]);
+check(heavy.lods.every((l, k) => !k || heavy.tris[k] <= heavy.tris[k - 1]) && heavy.tris[0] === 12, "a builder's far level that is heavier than the near one is skipped");
 
 console.log(bad ? `FAILED: ${bad}` : 'Optimizer: all checks passed.'); process.exit(bad ? 1 : 0);

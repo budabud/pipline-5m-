@@ -191,7 +191,7 @@ export function* optimizeSteps(input, { hidden = true, closeError = CLOSE_ERROR,
     let cut = [];
     if (made) for (let i = 0; i < parts.length; i++) { const p = parts[i]; cut.push(p.levels ? yield* weld({ ...p, ...p.levels.slice(0, k).findLast(x => x) }) : yield* simplify(p, quick[i], locks[i], error)); yield; }
     else cut = (yield* smaller(parts, quick, locks, error, budget * SHARE[k])).cut;
-    const n = total(cut); if (k && !made && n > last * MIN_SAVING) continue;
+    const n = total(cut); if (k && n > last * (made ? 1 : MIN_SAVING)) continue;      // never a farther level that is heavier, whoever made it
     last = n; const ready = []; for (const p of cut) { const f = yield* finish(p); if (f.tris.length) ready.push(f); } lods.push({ from: k ? from + away : 0, parts: ready });
   }
   const b = bounds(lods[0].parts), cull = fixedCull || Math.max(cullDistance(2 * b.r), Math.ceil(lods.at(-1).from * 1.5));
