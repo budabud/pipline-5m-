@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "description": "Turns any OBJ into an optimized FiveM resource with LODs",
-  "scripts": { "test": "node test.mjs" },
+  "scripts": {
+    "test": "node test.mjs && node test_pipeline.mjs",
+    "test:fast": "node test.mjs && node test_pipeline.mjs --fast"
+  },
   "dependencies": {
     "meshoptimizer": "1.3.0",
     "pngjs": "7.0.0",

@@ -1,9 +1,13 @@
 // convert <xml folder> <out folder> <report.tsv>
 // Writes the game's own files (.ydr .ytd .ytyp) from CodeWalker XML, then loads every one back and reports what is inside.
+//
+// convert --read <folder with .ydr files> <out folder>
+// Loads finished files and writes everything found inside as XML. ydr.mjs is tested against this.
 using System.Xml;
 using System; using System.Collections.Generic; using System.IO; using System.IO.Compression; using System.Linq;
 using CodeWalker.GameFiles;
 
+if (args[0] == "--read") return ReadBack(args[1], args[2]);
 var (src, dst, report) = (args[0], args[1], args[2]);
 Directory.CreateDirectory(dst);
 var console = Console.Out; Console.SetOut(TextWriter.Null);
@@ -34,6 +38,20 @@ static byte[] Pack(byte[] data)
     using var small = new MemoryStream(); small.Write(data, 0, 16);
     using (var z = new DeflateStream(small, CompressionLevel.SmallestSize, true)) z.Write(plain.ToArray());
     return small.Length < data.Length ? small.ToArray() : data;
+}
+
+static int ReadBack(string src, string dst)
+{
+    Directory.CreateDirectory(dst); var bad = 0;
+    foreach (var path in Directory.GetFiles(src, "*.ydr"))
+        try
+        {
+            var y = new YdrFile(); RpfFile.LoadResourceFile(y, File.ReadAllBytes(path), 165);
+            var name = Path.GetFileName(path); var pics = Path.Combine(dst, name + "_dds"); Directory.CreateDirectory(pics);
+            File.WriteAllText(Path.Combine(dst, name + ".xml"), YdrXml.GetXml(y, pics));
+        }
+        catch (Exception e) { bad++; Console.Error.WriteLine($"FAILED {path}: {e.Message}"); }
+    return bad == 0 ? 0 : 1;
 }
 
 static IEnumerable<object> Inspect(string name, byte[] data)

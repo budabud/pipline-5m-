@@ -18,6 +18,20 @@ What it does to every model:
 A builder can also call `optimizeModel` directly and hand over its own levels. It must do that when stones and metal
 are separate models: simplified apart, the metal covers the stones.
 
+## Without any other program
+
+`pipeline.mjs` does the same from raw shapes and writes the `.ydr` itself, in plain JavaScript (`ydr.mjs`): no CodeWalker, no .NET.
+It works in small steps, so a running game server can do it between frames. On top of the list above it
+
+- holds a triangle budget for each kind of item and refuses what cannot be brought near it, with a plain message,
+- makes a light solid shape (at most 256 triangles, with its search tree) for things that stand in the world,
+- shrinks pictures to a power of two and compresses them, and turns equal materials into one.
+
+    npm test                 # needs dotnet: CodeWalker opens every file and the numbers are compared
+    npm run test:fast        # without dotnet
+
+Not tried in the game itself yet.
+
 Limits: static props only. Car wheels that bolt onto a vehicle (`.yft`), clothing and skinned models are not covered.
 Pictures must be square PNGs with a power-of-two size.
 

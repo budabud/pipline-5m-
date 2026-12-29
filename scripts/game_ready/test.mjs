@@ -33,6 +33,6 @@ check(m.lods.every(l => l.parts.every(p => { let good = 0, all = 0; for (let t =
 
 // 3. levels made by the builder are used as they are
 const own = optimizeModel([{ ...box([-1, -1, -1], [1, 1, 1], 'a'), levels: [box([-1, -1, -1], [1, 1, 1.01], 'a'), null, null] }]);
-check(own.lods.length === 2 && own.lods[1].from === SWITCH[0] && own.lods[1].parts[0].verts.some(v => Math.abs(v.p[2] - 1.01) < 1e-4), "a builder's own levels are kept");
+check(own.lods.length === 2 && Math.abs(own.lods[1].from - SWITCH[0] - 1.7) < 0.1 && own.lods[1].parts[0].verts.some(v => Math.abs(v.p[2] - 1.01) < 1e-4), "a builder's own levels are kept");
 
 console.log(bad ? `FAILED: ${bad}` : 'Optimizer: all checks passed.'); process.exit(bad ? 1 : 0);

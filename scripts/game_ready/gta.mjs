@@ -1,5 +1,5 @@
 // gta.mjs - writes optimized models as CodeWalker XML and textures as DDS. convert/ turns both into the game's own files.
-import { LEVELS } from './optimize.mjs';
+import { LEVELS, runAll } from './optimize.mjs';
 
 const f = (x) => (Math.abs(x) < 5e-8 ? 0 : x).toFixed(7), row = (a) => a.map(x => x.toFixed(18).replace(/\.?0+$/, '')).join(' ');
 const v3 = (t, a) => `<${t} x="${f(a[0])}" y="${f(a[1])}" z="${f(a[2])}" />`;
@@ -80,20 +80,27 @@ function colourBlock(px, out, o) {                          // 4 x 4 pixels -> 8
   out.writeUInt16LE(a, o); out.writeUInt16LE(b, o + 2); out.writeUInt32LE(bits >>> 0, o + 4);
 }
 
-/** pixel(x, y) -> [r, g, b] 0..255. alpha: one value for the whole picture. Compressed, with every smaller size included. */
-export function dds(name, size, pixel, { usage = 'DEFAULT', alpha = null } = {}) {
-  let w = size, cur = []; for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) cur.push(pixel(x, y));
-  const block = alpha === null ? 8 : 16, levels = [];
+function alphaBlock(px, out, o) {                           // eight steps between the lowest and highest value of the block
+  const a = px.map(p => Math.round(p[3])), hi = Math.max(...a), lo = Math.min(...a); out[o] = hi; out[o + 1] = lo; if (hi === lo) return;
+  let bits = 0n; a.forEach((v, i) => { const t = Math.round((hi - v) * 7 / (hi - lo)); bits |= BigInt(t === 0 ? 0 : t === 7 ? 1 : t + 1) << BigInt(3 * i); }); for (let k = 0; k < 6; k++) out[o + 2 + k] = Number((bits >> BigInt(8 * k)) & 255n);
+}
+
+/** pixel(x, y) -> [r, g, b] 0..255. alpha: one value for the whole picture, or true when pixel gives a fourth number.
+ *  Compressed, with every smaller size included. */
+export function* ddsSteps(name, size, pixel, { usage = 'DEFAULT', alpha = null } = {}) {
+  let w = size, cur = []; for (let y = 0; y < w; y++) { for (let x = 0; x < w; x++) cur.push(pixel(x, y)); if (y % 16 === 15) yield; }
+  const own = alpha === true, block = alpha === null ? 8 : 16, levels = [];
   for (;;) {
     const n = Math.max(1, w / 4), out = Buffer.alloc(n * n * block);
-    for (let by = 0; by < n; by++) for (let bx = 0; bx < n; bx++) {
+    for (let by = 0; by < n; by++) { for (let bx = 0; bx < n; bx++) {
       const px = []; for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) px.push(cur[Math.min(w - 1, by * 4 + y) * w + Math.min(w - 1, bx * 4 + x)]);
-      let o = (by * n + bx) * block; if (alpha !== null) { const a = Math.round(alpha * 255); out[o] = a; out[o + 1] = a; o += 8; } colourBlock(px, out, o);
-    }
+      let o = (by * n + bx) * block; if (own) { alphaBlock(px, out, o); o += 8; } else if (alpha !== null) { const a = Math.round(alpha * 255); out[o] = a; out[o + 1] = a; o += 8; } colourBlock(px, out, o);
+    } if (by % 4 === 3) yield; }
     levels.push(out); if (w <= 4) break;
-    const h = w / 2, nx = []; for (let y = 0; y < h; y++) for (let x = 0; x < h; x++) nx.push([0, 1, 2].map(k => (cur[2 * y * w + 2 * x][k] + cur[2 * y * w + 2 * x + 1][k] + cur[(2 * y + 1) * w + 2 * x][k] + cur[(2 * y + 1) * w + 2 * x + 1][k]) / 4)); cur = nx; w = h;
+    const h = w / 2, nx = []; for (let y = 0; y < h; y++) { for (let x = 0; x < h; x++) nx.push((own ? [0, 1, 2, 3] : [0, 1, 2]).map(k => (cur[2 * y * w + 2 * x][k] + cur[2 * y * w + 2 * x + 1][k] + cur[(2 * y + 1) * w + 2 * x][k] + cur[(2 * y + 1) * w + 2 * x + 1][k]) / 4)); if (y % 16 === 15) yield; } cur = nx; w = h;
   }
   const h = Buffer.alloc(128); h.write('DDS ', 0); h.writeUInt32LE(124, 4); h.writeUInt32LE(0xA1007, 8); h.writeUInt32LE(size, 12); h.writeUInt32LE(size, 16); h.writeUInt32LE(levels[0].length, 20); h.writeUInt32LE(levels.length, 28);
   h.writeUInt32LE(32, 76); h.writeUInt32LE(4, 80); h.write(alpha === null ? 'DXT1' : 'DXT5', 84); h.writeUInt32LE(0x401008, 108);
   return { name, size, usage, mips: levels.length, format: alpha === null ? 'D3DFMT_DXT1' : 'D3DFMT_DXT5', data: Buffer.concat([h, ...levels]) };
 }
+export const dds = (...args) => runAll(ddsSteps(...args));
