@@ -35,4 +35,4 @@ Not tried in the game itself yet.
 Limits: static props only. Car wheels that bolt onto a vehicle (`.yft`), clothing and skinned models are not covered.
 Pictures must be square PNGs with a power-of-two size.
 
-Uses CodeWalker.Core, meshoptimizer, three.js, three-mesh-bvh and pngjs, fetched at build time.
+Uses CodeWalker.Core, meshoptimizer and pngjs, fetched at build time.

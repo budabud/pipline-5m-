@@ -10,8 +10,7 @@
 //
 // The rule for every level: nothing may move by more than about one screen pixel at the distance where it is shown.
 import { MeshoptSimplifier, MeshoptEncoder } from 'meshoptimizer';
-import * as THREE from 'three';
-import { MeshBVH } from 'three-mesh-bvh';
+import { rayBlocker } from './blocked.mjs';
 
 await MeshoptSimplifier.ready; await MeshoptEncoder.ready;
 
@@ -57,8 +56,7 @@ export function* removeHidden(parts) {
   const solid = parts.filter(p => !p.see), all = [];
   for (const p of solid) for (const i of p.idx) all.push(p.pos[3 * i] * 1000, p.pos[3 * i + 1] * 1000, p.pos[3 * i + 2] * 1000);
   if (!all.length) return parts;
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(all, 3));
-  const bvh = new MeshBVH(geo), ray = new THREE.Ray(), DIRS = 64, dirs = [];
+  const blocked = yield* rayBlocker(all), DIRS = 64, dirs = [];
   for (let k = 0; k < DIRS; k++) {                 // evenly spread over a half ball
     const z = (k + 0.5) / DIRS, r = Math.sqrt(1 - z * z), a = k * 2.399963; dirs.push([r * Math.cos(a), r * Math.sin(a), z]);
   }
@@ -68,10 +66,7 @@ export function* removeHidden(parts) {
     for (let i = 0; i < steps; i++) for (let j = 0; j < steps - i; j++) {      // a grid of points that reaches into the corners
       const u = 0.02 + 0.94 * i / (steps - 1), v = 0.02 + 0.94 * j / (steps - 1), w = 1 - u - v;
       const p = [0, 1, 2].map(k => a[k] * w + b[k] * u + c[k] * v + n[k] * 0.002);
-      for (const d of dirs) {
-        ray.origin.set(...p); ray.direction.set(...[0, 1, 2].map(k => t[k] * d[0] + s[k] * d[1] + n[k] * d[2]));
-        if (!bvh.raycastFirst(ray, THREE.DoubleSide)) return true;
-      }
+      for (const d of dirs) if (!blocked(p[0], p[1], p[2], t[0] * d[0] + s[0] * d[1] + n[0] * d[2], t[1] * d[0] + s[1] * d[1] + n[1] * d[2], t[2] * d[0] + s[2] * d[1] + n[2] * d[2])) return true;
     }
     return false;
   };
